@@ -336,33 +336,55 @@ export default function ReplyBox({
       {/* IDLE — phone only. Never rendered from sm up, where the full composer
           is always present and this would just be a lid on an open box. */}
       {!expanded && (
-        <button
-          type="button"
-          onClick={expand}
-          className={cn(
-            "flex h-11 w-full items-center gap-3 rounded-md border px-3 text-left sm:hidden",
-            isNote
-              ? "border-warning-border bg-panel/60"
-              : "border-subtle bg-surface"
-          )}
-        >
-          <span className="min-w-0 flex-1 truncate text-body text-tertiary">
-            {isNote ? "Internal note — only the team sees this…" : "Write a reply…"}
-          </span>
-          {/* Shown disabled rather than hidden. Collapsed implies empty, so it
-              can never be live here — but it is the landmark that says what
-              this row is for, and an empty row with only grey text reads as a
-              label rather than a control. */}
-          <span
-            aria-hidden="true"
+        <div className="flex w-full items-center gap-2 sm:hidden">
+          <button
+            type="button"
+            onClick={expand}
             className={cn(
-              "flex h-8 w-8 flex-none items-center justify-center rounded-md",
-              isNote ? "text-warning-text/50" : "text-tertiary/60"
+              "flex h-11 min-w-0 flex-1 items-center gap-3 rounded-md border px-3 text-left",
+              isNote
+                ? "border-warning-border bg-panel/60"
+                : "border-subtle bg-surface"
             )}
           >
-            <SendIcon size={16} />
-          </span>
-        </button>
+            <span className="min-w-0 flex-1 truncate text-body text-tertiary">
+              {isNote ? "Internal note — only the team sees this…" : "Write a reply…"}
+            </span>
+            {/* Shown disabled rather than hidden. Collapsed implies empty, so it
+                can never be live here — but it is the landmark that says what
+                this row is for, and an empty row with only grey text reads as a
+                label rather than a control. */}
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex h-8 w-8 flex-none items-center justify-center rounded-md",
+                isNote ? "text-warning-text/50" : "text-tertiary/60"
+              )}
+            >
+              <SendIcon size={16} />
+            </span>
+          </button>
+
+          {/* Attach WITHOUT expanding first.
+              The team answers from phones, where the paperclip only ever lived
+              inside the expanded composer — so a photo meant reaching for a
+              control two taps away, and `upload_grants` has zero outbound rows
+              to show for it. The hidden file input lives in the collapsed
+              subtree below but stays mounted, so clicking it here opens the
+              picker directly; choosing a file sets `hasAttachments`, which
+              derives `expanded` true and reveals the chip and progress.
+              Notes are internal, so they never attach. */}
+          {!isNote && (
+            <button
+              type="button"
+              aria-label="Attach file"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-md border border-subtle bg-surface text-tertiary active:bg-gray-100"
+            >
+              <PaperclipIcon size={18} />
+            </button>
+          )}
+        </div>
       )}
 
       <div

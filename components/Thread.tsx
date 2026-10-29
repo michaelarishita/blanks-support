@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { cn } from "@/lib/cn";
 import { dayLabel } from "@/lib/format";
 import { sanitizeRichText } from "@/lib/html";
-import { splitQuotedText } from "@/lib/email/parse";
+import { collapseDisplayWhitespace, splitQuotedText } from "@/lib/email/parse";
 import { agentDisplayName, messageAuthorName } from "@/lib/display";
 import Attachments from "@/components/Attachments";
 import {
@@ -143,14 +143,33 @@ function TextWithShareWarnings({ text }: { text: string }) {
 /** Inbound replies carry the whole thread quoted underneath; hide it. */
 function MessageBody({ text, onDark }: { text: string; onDark: boolean }) {
   const [showQuoted, setShowQuoted] = useState(false);
-  const { visible, quoted } = splitQuotedText(text);
+  // Collapse the whitespace-only lines that a flattened HTML table leaves in a
+  // sender's text/plain part. Without this an Amazon notification renders as
+  // thousands of pixels of nothing and the body reads as blank — ticket #1757.
+  const { visible, quoted } = splitQuotedText(collapseDisplayWhitespace(text));
   const shares = fileSharingLinks(visible);
+  // A message must NEVER render as a blank box. If there is no readable text —
+  // an attachment-only mail, or a body that was pure whitespace — say so rather
+  // than showing emptiness that looks like a failure.
+  const isBlank = visible.trim().length === 0;
 
   return (
     <>
-      <div className="whitespace-pre-wrap break-words">
-        <TextWithShareWarnings text={visible} />
-      </div>
+      {isBlank ? (
+        <p
+          className={cn(
+            "italic text-caption",
+            onDark ? "text-gray-300" : "text-tertiary"
+          )}
+        >
+          No readable text in this message
+          {quoted ? " — see the quoted text below" : ""}.
+        </p>
+      ) : (
+        <div className="whitespace-pre-wrap break-words">
+          <TextWithShareWarnings text={visible} />
+        </div>
+      )}
       {shares.length > 0 && (
         <p
           className={cn(

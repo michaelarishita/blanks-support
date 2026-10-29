@@ -86,7 +86,9 @@ describe("focus", () => {
 
 describe("desktop is untouched", () => {
   it("never renders the collapsed bar above sm", () => {
-    expect(composer).toMatch(/sm:hidden[\s\S]{0,400}Write a reply/);
+    // The collapsed bar's wrapper carries sm:hidden; the attach button now sits
+    // between it and the placeholder, so the gap is wider than it once was.
+    expect(composer).toMatch(/sm:hidden[\s\S]{0,800}Write a reply/);
   });
 
   it("always shows the full composer above sm", () => {
@@ -97,6 +99,40 @@ describe("desktop is untouched", () => {
 
   it("keeps the tighter collapsed padding off desktop", () => {
     expect(composer).toContain('"pb-safe-2 pt-2 sm:pb-safe-3 sm:pt-3"');
+  });
+});
+
+describe("attaching from the collapsed bar", () => {
+  // The slice is just the idle/collapsed block: from its comment to the start
+  // of the full composer's wrapper.
+  const collapsed = composer.slice(
+    composer.indexOf("IDLE — phone only"),
+    composer.indexOf('"mx-auto w-full max-w-[680px]"')
+  );
+
+  it("carries its own attach button on the collapsed phone bar", () => {
+    // The team answers from phones, where the paperclip only ever lived inside
+    // the EXPANDED composer — so a photo meant expanding first, and
+    // `upload_grants` had zero outbound rows to show for the feature. The
+    // collapsed bar now has an attach control of its own.
+    expect(collapsed).toMatch(/aria-label="Attach file"/);
+  });
+
+  it("opens the existing hidden file input rather than a second one", () => {
+    // The input stays mounted in the `hidden sm:block` subtree, so clicking its
+    // ref from here opens the picker; the pick then derives `expanded` true via
+    // hasAttachments and reveals the chip.
+    expect(collapsed).toMatch(/onClick=\{\(\) => fileInputRef\.current\?\.click\(\)\}/);
+  });
+
+  it("never offers attach on a note, even collapsed", () => {
+    // A note is internal; attaching to one makes no sense. Gated the same way
+    // the expanded paperclip is.
+    expect(collapsed).toMatch(/\{!isNote &&[\s\S]*aria-label="Attach file"/);
+  });
+
+  it("keeps the collapsed bar a phone-only concern", () => {
+    expect(collapsed).toContain("sm:hidden");
   });
 });
 

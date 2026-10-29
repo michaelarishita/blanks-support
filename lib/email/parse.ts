@@ -197,6 +197,35 @@ function htmlPartToText(html: string): string {
 }
 
 /**
+ * Collapse the vertical whitespace that turns a plain-text body into a blank
+ * white box.
+ *
+ * Many senders' `text/plain` parts — Amazon's Seller notifications are the
+ * canonical case — are a flattened HTML table: dozens of lines that are only
+ * spaces or tabs, sitting between a lone header line and the actual message.
+ * Rendered with `whitespace-pre-wrap` that becomes thousands of pixels of
+ * nothing. On ticket #1757 one message measured 5187px tall at 390px wide, so
+ * on a phone the body looked empty with just a reference line and the Amazon
+ * footer visible — exactly what Wes reported.
+ *
+ * `htmlPartToText` already does this for mail we convert ourselves; a genuine
+ * `text/plain` part never passes through it, which is why #1757 kept its 37
+ * runs of blank lines. Trailing spaces/tabs are stripped FIRST so a line that
+ * only looked blank becomes truly empty, and only then are runs of empty lines
+ * collapsed to a single separator — the same conservative rule the HTML path
+ * uses, so legitimately-formatted plain text is untouched.
+ */
+export function collapseDisplayWhitespace(text: string): string {
+  return text
+    .replace(/\r\n/g, "\n")
+    // Any trailing in-line whitespace — spaces, tabs, non-breaking spaces —
+    // so a line that only LOOKED blank becomes truly empty before the collapse.
+    .replace(/[^\S\n]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
  * Headers that mark a message as MACHINE-GENERATED — an out-of-office, a
  * bounce, an autoresponder. Replying to one of these is how a support inbox
  * and a vacation responder loop forever, so this always drops, no exceptions.
@@ -392,7 +421,7 @@ export function parseGmailMessage(message: GmailMessage): ParsedEmail {
     toEmails: to,
     subject: decodeEncodedWords(headerValue(payload, "Subject") ?? "").trim(),
     date: Number.isFinite(internal) && internal > 0 ? new Date(internal) : new Date(),
-    bodyText: bodyText.replace(/\r\n/g, "\n").trim(),
+    bodyText: collapseDisplayWhitespace(bodyText),
     bodyHtml,
     ccEmails: cc,
     deliveredTo: deliveryPaths(payload),
