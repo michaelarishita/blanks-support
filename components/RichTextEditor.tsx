@@ -63,9 +63,15 @@ const RichTextEditor = forwardRef<
     placeholder?: string;
     tone?: "default" | "note";
     className?: string;
+    /**
+     * Files pasted from the clipboard (a screenshot, Cmd/Ctrl+V). Routed to the
+     * same upload path as the Attach button rather than inserted as editor
+     * markup — the composer sends real attachments, not base64 in the body.
+     */
+    onPasteFiles?: (files: File[]) => void;
   }
 >(function RichTextEditor(
-  { value, onChange, onSubmit, placeholder, tone = "default", className },
+  { value, onChange, onSubmit, placeholder, tone = "default", className, onPasteFiles },
   ref
 ) {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -213,6 +219,17 @@ const RichTextEditor = forwardRef<
           onMouseUp={refreshActive}
           onFocus={refreshActive}
           onPaste={(e) => {
+            // A pasted screenshot (or any image/PDF on the clipboard) becomes an
+            // attachment, not editor markup — same path as the Attach button, so
+            // it gets the HEIC→JPEG conversion and the size checks too.
+            const files = Array.from(e.clipboardData.files ?? []).filter(
+              (f) => f.type.startsWith("image/") || f.type === "application/pdf"
+            );
+            if (files.length && onPasteFiles) {
+              e.preventDefault();
+              onPasteFiles(files);
+              return;
+            }
             // Paste as plain text: pasting from a webmail client otherwise
             // drags in fonts, colours and tracking markup.
             e.preventDefault();

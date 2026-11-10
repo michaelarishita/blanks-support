@@ -107,7 +107,7 @@ describe("attaching from the collapsed bar", () => {
   // of the full composer's wrapper.
   const collapsed = composer.slice(
     composer.indexOf("IDLE — phone only"),
-    composer.indexOf('"mx-auto w-full max-w-[680px]"')
+    composer.indexOf("max-w-[680px]")
   );
 
   it("carries its own attach button on the collapsed phone bar", () => {
@@ -115,7 +115,23 @@ describe("attaching from the collapsed bar", () => {
     // the EXPANDED composer — so a photo meant expanding first, and
     // `upload_grants` had zero outbound rows to show for the feature. The
     // collapsed bar now has an attach control of its own.
-    expect(collapsed).toMatch(/aria-label="Attach file"/);
+    expect(collapsed).toMatch(/aria-label="Attach a photo or file"/);
+  });
+
+  it("is a LABELED button, not a bare icon a teammate can miss", () => {
+    // A teammate didn't notice the old bare paperclip at all. The collapsed
+    // control now carries a 20px icon AND the word "Photo", in secondary text
+    // on a defined border — not light-grey-on-white.
+    expect(collapsed).toMatch(/PaperclipIcon size=\{20\}/);
+    expect(collapsed).toMatch(/>\s*Photo\s*</);
+    expect(collapsed).toContain("border-strong");
+    expect(collapsed).toContain("text-secondary");
+  });
+
+  it("keeps a 44px (Apple-minimum) tap target", () => {
+    // h-11 = 44px tall, min-w-11 = 44px wide at its narrowest.
+    expect(collapsed).toContain("h-11");
+    expect(collapsed).toContain("min-w-11");
   });
 
   it("opens the existing hidden file input rather than a second one", () => {
@@ -128,7 +144,7 @@ describe("attaching from the collapsed bar", () => {
   it("never offers attach on a note, even collapsed", () => {
     // A note is internal; attaching to one makes no sense. Gated the same way
     // the expanded paperclip is.
-    expect(collapsed).toMatch(/\{!isNote &&[\s\S]*aria-label="Attach file"/);
+    expect(collapsed).toMatch(/\{!isNote &&[\s\S]*aria-label="Attach a photo or file"/);
   });
 
   it("keeps the collapsed bar a phone-only concern", () => {

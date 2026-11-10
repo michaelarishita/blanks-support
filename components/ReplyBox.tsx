@@ -93,6 +93,25 @@ export default function ReplyBox({
     );
   }, []);
 
+  // True while a file is being dragged over the composer — drives the "Drop to
+  // attach" overlay. Desktop only in practice; touch has no file drag.
+  const [dragging, setDragging] = useState(false);
+
+  /**
+   * The ONE entry point for files, however they arrive — the Attach button, a
+   * drag-and-drop, or a pasted screenshot. All three go through
+   * `uploads.addFiles`, so all three get the HEIC→JPEG conversion and the size
+   * checks. Notes never attach (they are internal), so files are ignored there.
+   */
+  const receiveFiles = useCallback(
+    (files: File[]) => {
+      if (mode === "note" || !files.length) return;
+      uploads.addFiles(files);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, uploads.addFiles]
+  );
+
   /**
    * Drafts survive the app being backgrounded.
    *
@@ -377,11 +396,17 @@ export default function ReplyBox({
           {!isNote && (
             <button
               type="button"
-              aria-label="Attach file"
+              aria-label="Attach a photo or file"
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-11 w-11 flex-none items-center justify-center rounded-md border border-subtle bg-surface text-tertiary active:bg-gray-100"
+              // Labeled, not a bare icon: a teammate didn't notice the old
+              // paperclip at all. 44px tall (Apple's min), 20px icon, and a
+              // defined border + secondary text so it reads as a control rather
+              // than disappearing into the bar. "Photo" is the short label that
+              // fits beside the full-width "Write a reply…" pill at 390px.
+              className="flex h-11 min-w-11 flex-none items-center justify-center gap-1.5 rounded-md border border-strong bg-surface px-3 text-label font-medium text-secondary active:bg-gray-100"
             >
-              <PaperclipIcon size={18} />
+              <PaperclipIcon size={20} />
+              Photo
             </button>
           )}
         </div>
@@ -389,13 +414,50 @@ export default function ReplyBox({
 
       <div
         className={cn(
-          "mx-auto w-full max-w-[680px]",
+          "relative mx-auto w-full max-w-[680px]",
           // Hidden, not unmounted: the editor holds the draft, and tearing it
           // down on every collapse would drop text mid-sentence.
           !expanded && "hidden sm:block"
         )}
+        // Drag a file anywhere onto the composer (desktop). Notes never attach,
+        // so the overlay only arms for a reply. preventDefault on dragover is
+        // what makes the element a drop target; on drop it is what stops the
+        // contenteditable from inserting the image as markup.
+        onDragOver={(e) => {
+          if (isNote) return;
+          if (Array.from(e.dataTransfer.types).includes("Files")) {
+            e.preventDefault();
+            if (!dragging) setDragging(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          // Only when the pointer actually leaves the composer, not when it
+          // crosses between children.
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(e) => {
+          if (isNote) return;
+          e.preventDefault();
+          setDragging(false);
+          receiveFiles(Array.from(e.dataTransfer.files ?? []));
+        }}
       >
-        <div className="mb-2 flex items-center gap-2">
+        {dragging && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-brand-500 bg-brand-50/90 text-label font-medium text-brand-800"
+          >
+            <PaperclipIcon size={20} />
+            Drop to attach
+          </div>
+        )}
+        {/* flex-wrap + an ml-auto right cluster: at 390px the Attach/Macros
+            group drops to its own line rather than forcing a horizontal
+            scroll, and never crowds the Send button (which lives on its own
+            row below). */}
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           {/* Segmented control */}
           <div
             role="tablist"
@@ -428,53 +490,57 @@ export default function ReplyBox({
             ))}
           </div>
 
-          <div className="flex-1" />
+          {/* ml-auto rather than a flex-1 spacer so the group can wrap as a
+              unit on a narrow screen. Attaching is for customer-facing
+              replies; a note is internal. */}
+          <div className="ml-auto flex items-center gap-2">
+            {!isNote && macros.length > 0 && (
+              <MacroPicker macros={macros} onPick={applyMacro} />
+            )}
 
-          {!isNote && macros.length > 0 && (
-            <MacroPicker macros={macros} onPick={applyMacro} />
-          )}
-
-          {/* Attaching is for customer-facing replies; a note is internal. */}
-          {!isNote && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPT_ATTRIBUTE}
-                multiple
-                className="hidden"
-                onChange={(event) => {
-                  uploads.addFiles(Array.from(event.target.files ?? []));
-                  // Let the same file be picked again after a remove.
-                  event.target.value = "";
-                }}
-              />
-              {ticketAttachments.length > 0 && (
-                <Tooltip content="Attach a file already on this ticket">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    iconOnly
-                    aria-label="Attach from this ticket"
-                    onClick={() => setShowTicketPicker((v) => !v)}
-                  >
-                    <CopyIcon size={14} />
-                  </Button>
-                </Tooltip>
-              )}
-              <Tooltip content="Attach a photo or file">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  aria-label="Attach file"
+            {!isNote && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={ACCEPT_ATTRIBUTE}
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    receiveFiles(Array.from(event.target.files ?? []));
+                    // Let the same file be picked again after a remove.
+                    event.target.value = "";
+                  }}
+                />
+                {ticketAttachments.length > 0 && (
+                  <Tooltip content="Attach a file already on this ticket">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      iconOnly
+                      aria-label="Attach from this ticket"
+                      onClick={() => setShowTicketPicker((v) => !v)}
+                    >
+                      <CopyIcon size={14} />
+                    </Button>
+                  </Tooltip>
+                )}
+                {/* Labeled, bordered, 44px on touch / 36px on desktop, 20px
+                    icon. The old ghost icon-only paperclip was the control a
+                    teammate missed; this reads as a button. Drag a file onto
+                    the composer or paste a screenshot work too. */}
+                <button
+                  type="button"
+                  aria-label="Attach a photo or file"
                   onClick={() => fileInputRef.current?.click()}
+                  className="flex h-11 flex-none items-center gap-1.5 rounded-md border border-strong bg-surface px-3 text-label font-medium text-secondary transition-colors hover:bg-gray-50 hover:text-primary sm:h-9"
                 >
-                  <PaperclipIcon size={14} />
-                </Button>
-              </Tooltip>
-            </>
-          )}
+                  <PaperclipIcon size={20} />
+                  Attach
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         <RichTextEditor
@@ -482,6 +548,7 @@ export default function ReplyBox({
           value={body}
           onChange={setBody}
           onSubmit={submit}
+          onPasteFiles={receiveFiles}
           tone={isNote ? "note" : "default"}
           placeholder={
             isNote
