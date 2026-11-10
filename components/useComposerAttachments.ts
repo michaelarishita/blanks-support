@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { requestUploadUrls, putWithProgress } from "@/lib/uploads/direct";
+import { normalizeForEmail } from "@/lib/uploads/heic";
 import {
   MAX_FILE_BYTES,
   MAX_OUTBOUND_FILES,
@@ -47,16 +48,31 @@ export function useComposerAttachments() {
 
   const upload = useCallback(
     async (item: ComposerUpload) => {
+      // iPhone camera-roll photos are HEIC, which most mail clients can't open.
+      // Convert to JPEG BEFORE minting, so the grant, the stored object and the
+      // email the customer receives are all the viewable file. Fails open to the
+      // original, and the chip updates to the converted name/size.
+      let file = item.file;
+      try {
+        const normalized = await normalizeForEmail(item.file);
+        if (normalized !== item.file) {
+          file = normalized;
+          patch(item.id, { file: normalized });
+        }
+      } catch {
+        file = item.file;
+      }
+
       // One signed URL for this file, then PUT with progress, retrying twice.
       for (let attempt = 0; attempt <= UPLOAD_RETRIES; attempt++) {
         try {
           const minted = await requestUploadUrls(
-            [{ name: item.file.name, size: item.file.size }],
+            [{ name: file.name, size: file.size }],
             REPLY_UPLOAD_ENDPOINT
           );
           if (!minted.ok) throw new Error(minted.error);
           const target = minted.uploads[0];
-          await putWithProgress(target.url, item.file, (percent) =>
+          await putWithProgress(target.url, file, (percent) =>
             patch(item.id, { progress: percent })
           );
           patch(item.id, { status: "done", progress: 100, grant: target.grant, error: undefined });
