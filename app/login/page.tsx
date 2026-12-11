@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -79,6 +80,14 @@ export default function LoginPage() {
             placeholder="Password"
             className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-brand-400 focus:outline-none"
           />
+          <div className="text-right">
+            <Link
+              href="/forgot-password"
+              className="text-xs text-gray-500 hover:text-gray-700"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <button
             type="submit"
             disabled={pending}

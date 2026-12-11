@@ -16,6 +16,13 @@ export function proxy(request: NextRequest) {
 
   const isPublic =
     path.startsWith("/login") ||
+    // Password recovery: the person has no session cookie yet, so these must
+    // be reachable without one. /reset-password carries its own authorisation
+    // (a single-use Supabase recovery token); /forgot-password reveals nothing.
+    path.startsWith("/forgot-password") ||
+    path.startsWith("/reset-password") ||
+    // The forgot-password POST authenticates no one on purpose — it is public.
+    path.startsWith("/api/auth/") ||
     path.startsWith("/auth") ||
     path.startsWith("/widget") ||
     path.startsWith("/api/tickets/intake") ||

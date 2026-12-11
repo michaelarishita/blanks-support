@@ -18,6 +18,7 @@ import IgnoredSenderList from "@/components/IgnoredSenderList";
 import NotificationToggle from "@/components/NotificationToggle";
 import HoverPreviewToggle from "@/components/HoverPreviewToggle";
 import ProfileEditor from "@/components/ProfileEditor";
+import TeamPasswordResets, { type TeamMember } from "@/components/TeamPasswordResets";
 import { getCompanySettings } from "@/lib/settings";
 import { readIgnoredSenders } from "@/lib/senders/ignored";
 import { scoreAgainstCorrections } from "@/lib/inbound/harness";
@@ -164,6 +165,20 @@ export default async function SettingsPage({
     .eq("enabled", true);
   const liveJunkRuleCount = junkRulesError ? null : (junkRuleCount ?? 0);
 
+  // The team roster, for the admin-only password-reset controls. Read through
+  // the service-role client so the full set (and each email) is available
+  // regardless of how agents' RLS select policy is scoped.
+  let teamMembers: TeamMember[] = [];
+  if (me?.role === "admin") {
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("agents")
+      .select("id, name, display_name, email, role, is_active")
+      .order("name", { ascending: true });
+    teamMembers = (data ?? []) as TeamMember[];
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-8 py-10">
       <h1 className="text-2xl font-bold">Settings</h1>
@@ -293,6 +308,20 @@ export default async function SettingsPage({
             can&apos;t break brand consistency for the team.
           </p>
           <CompanyBrandEditor company={company} />
+        </section>
+      )}
+
+      {me?.role === "admin" && (
+        <section className="mt-6 rounded-xl border border-gray-200 bg-white p-6">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-gray-500">
+            Team
+          </h2>
+          <p className="mb-4 mt-1 text-sm text-gray-600">
+            Send a teammate a password-reset link. It goes to their own inbox,
+            works once, and expires in an hour — you never see or set their
+            password. New accounts are still created in Supabase.
+          </p>
+          <TeamPasswordResets members={teamMembers} />
         </section>
       )}
 

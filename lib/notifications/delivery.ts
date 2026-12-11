@@ -83,6 +83,16 @@ export interface TeamEmailInput {
   extraHeaders?: Record<string, string>;
   /** The explicit, named, logged escape hatch. Never a default. */
   bypassCap?: { reason: string };
+  /**
+   * What to write to the ledger INSTEAD of bodyText, when the body carries a
+   * live credential that must not be persisted (a password-reset link is valid
+   * for an hour and single-use, and the ledger is retained indefinitely). Only
+   * safe for mail that is never deferred — a deferred email reproduces its body
+   * from the ledger, so a redacted row would mean a redacted digest. Senders
+   * that use this therefore also bypass the cap, which is what guarantees they
+   * are never deferred.
+   */
+  ledgerBodyText?: string;
 }
 
 type Connection = NonNullable<Awaited<ReturnType<typeof getSupportInboxConnection>>>;
@@ -133,8 +143,13 @@ async function recordLedger(
       ticket_id: input.ticketId ?? null,
       subject: input.subject,
       // Kept so the digest can reproduce a deferred email, and so no capped
-      // email is ever an absence. Bounded against a runaway body.
-      body_text: input.bodyText ? input.bodyText.slice(0, 20000) : null,
+      // email is ever an absence. Bounded against a runaway body. A sender may
+      // override this with a redacted summary when the real body holds a live
+      // credential it must not persist (see ledgerBodyText).
+      body_text: (() => {
+        const body = input.ledgerBodyText ?? input.bodyText;
+        return body ? body.slice(0, 20000) : null;
+      })(),
       outcome,
       bypass_reason: input.bypassCap?.reason ?? null,
       detail: detail ?? null,

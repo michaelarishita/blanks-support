@@ -554,6 +554,50 @@ export async function setAlertMute(
   return { ok: true };
 }
 
+/**
+ * Emails a password-reset link to a teammate. Admin only — it mints a
+ * credential for someone else's account, so it must never be reachable by a
+ * regular agent. Goes through the exact same path as the public "Forgot
+ * password?" form (lib/auth/password-reset), so the two can't diverge.
+ *
+ * The result reflects what ACTUALLY happened: a failure to generate or send is
+ * surfaced, not swallowed, because the admin is watching to confirm it went.
+ * The link itself is never returned or logged — it only ever reaches the
+ * teammate's inbox.
+ */
+export async function sendAgentPasswordReset(
+  agentId: string
+): Promise<ActionResult> {
+  const me = await requireAgent();
+  if (!me) return { error: "Not authenticated" };
+  if (!me.isAdmin) return { error: "Only admins can send password resets" };
+
+  // Resolve the target through the service-role client and from the id alone —
+  // never trust an email handed over by the browser.
+  const admin = createAdminClient();
+  const { data: target, error } = await admin
+    .from("agents")
+    .select("id, email, name, is_active")
+    .eq("id", agentId)
+    .maybeSingle();
+  if (error) return { error: "Could not look up that teammate." };
+  if (!target) return { error: "No such teammate." };
+  if (target.is_active === false) {
+    return { error: "That account is deactivated — reactivate it first." };
+  }
+
+  const { sendResetEmailToAgent } = await import("@/lib/auth/password-reset");
+  const res = await sendResetEmailToAgent({
+    id: target.id as string,
+    email: target.email as string,
+    name: target.name as string | null,
+  });
+  if (res.status !== "sent") {
+    return { error: res.error || "Could not send the reset email." };
+  }
+  return { ok: true };
+}
+
 /** Lets a kind alarm again. */
 export async function clearAlertMute(kind: string): Promise<ActionResult> {
   const me = await requireAgent();

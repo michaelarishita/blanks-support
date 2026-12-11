@@ -33,6 +33,7 @@ team email and are deliberately out of scope of both.
 | `daily_digest` | Daily at the agent's hour, for `daily`-cadence agents | that agent | `runDailyDigests` (digest.ts) | — (it IS the daily channel) | **bypass** (logged) |
 | `system_alert` *(kind is the alert's own, e.g. `inbound_email_down`, `meta_messenger_down`, `deploy_behind`, `inbound_quarantine`)* | A degraded system-health check | `ALERT_EMAIL` (Michael) | `raiseSystemAlert` → `deliverAlertEmail` (alerts.ts) | no | yes |
 | `overflow_digest` | Daily, if the cap held anything back **and no cadence digest fired for that person today** | the capped recipient | `sendOverflowDigests` (delivery.ts) | — | **bypass** (logged) |
+| `password_reset` | A teammate requests a reset (public "Forgot password?" form) or an admin clicks "Send password reset" (Settings → Team) | that teammate | `sendResetEmailToAgent` (auth/password-reset.ts) | no (transactional — a reset you only see tomorrow is useless) | **bypass** (logged, reason "transactional: password reset link"). The body carries a live one-time link, so the ledger row stores a redacted `ledgerBodyText` instead of the real body. |
 
 ## The cap, precisely
 
