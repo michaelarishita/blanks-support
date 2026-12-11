@@ -8,19 +8,38 @@ import { MIN_PASSWORD_LENGTH, validateNewPassword } from "@/lib/auth/password-ru
 
 type Stage = "checking" | "ready" | "invalid";
 
+// What the link carried, held in memory until the user submits. The whole point
+// of this page's design: the one-time token is NOT spent here, only stashed.
+type Credential =
+  | { kind: "token_hash"; tokenHash: string }
+  | { kind: "code"; code: string }
+  | { kind: "tokens"; accessToken: string; refreshToken: string };
+
 /**
  * The page a recovery link lands on.
  *
  * Supabase minted the token (admin generateLink, type recovery) and we emailed
- * the link from hello@. The link is single-use and expires in an hour; when it
- * is expired or already spent, Supabase redirects here with an `error` in the
- * URL and we must say so plainly — never a blank page.
+ * the link from hello@. The link is single-use and expires in an hour.
+ *
+ * CONSUMED ON SUBMIT, NEVER ON LOAD. Email security appliances and link
+ * previewers fetch URLs — and some execute the page's JavaScript — before a
+ * human ever clicks. If this page verified the token on load, a scanner would
+ * burn it and the real person would arrive to an "already used" message. So on
+ * load we only READ the credential out of the URL and show the form; the token
+ * is spent exactly once, when the new password is submitted. Loading the page
+ * any number of times changes nothing.
+ *
+ * When the link is expired or already used, Supabase can redirect here with an
+ * `error` in the URL (the implicit path); that we can tell on load. An expired
+ * token_hash only reveals itself when we try to use it on submit — either way
+ * the person gets a clear message and a way to request a fresh link, never a
+ * blank page.
  *
  * The browser client is built lazily (never in render) for the same reason the
  * login form builds its client in the submit handler: this page is prerendered,
  * and constructing the client at build time would couple the build to a runtime
- * secret. detectSessionInUrl is OFF so WE decide how the URL is read, rather
- * than racing the library for the one-time token.
+ * secret. detectSessionInUrl is OFF so the library never consumes the token
+ * behind our back on load.
  */
 function makeClient(): SupabaseClient {
   return createBrowserClient(
@@ -38,6 +57,7 @@ export default function ResetPasswordPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clientRef = useRef<SupabaseClient | null>(null);
+  const credentialRef = useRef<Credential | null>(null);
   const ran = useRef(false);
 
   function client(): SupabaseClient {
@@ -45,91 +65,95 @@ export default function ResetPasswordPage() {
     return clientRef.current;
   }
 
-  // Establish the recovery session from whatever the link carried.
+  // Read — do NOT verify — whatever the link carried.
   useEffect(() => {
-    // Guard dev StrictMode's double-invoke: consuming a one-time token twice
-    // would turn a valid link into an "invalid" screen on the second pass.
     if (ran.current) return;
     ran.current = true;
 
-    (async () => {
-      const qp = new URLSearchParams(window.location.search);
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const qp = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
 
-      // Expired or already-used links arrive with an error, in the hash (the
-      // implicit redirect) or the query. This is the case the user is told to
-      // "request a new one" for.
-      if (
-        hash.get("error") ||
-        hash.get("error_code") ||
-        qp.get("error") ||
-        qp.get("error_code")
-      ) {
-        setStage("invalid");
-        return;
-      }
+    // Expired/used links can arrive already turned into an error (implicit path).
+    if (
+      hash.get("error") ||
+      hash.get("error_code") ||
+      qp.get("error") ||
+      qp.get("error_code")
+    ) {
+      setStage("invalid");
+      return;
+    }
 
-      const clearUrl = () =>
-        window.history.replaceState(null, "", window.location.pathname);
+    let credential: Credential | null = null;
+    const tokenHash = qp.get("token_hash");
+    const code = qp.get("code");
+    const accessToken = hash.get("access_token");
+    const refreshToken = hash.get("refresh_token");
 
-      try {
-        const tokenHash = qp.get("token_hash");
-        if (tokenHash) {
-          const { error: e } = await client().auth.verifyOtp({
-            type: "recovery",
-            token_hash: tokenHash,
-          });
-          clearUrl();
-          setStage(e ? "invalid" : "ready");
-          return;
-        }
+    if (tokenHash) credential = { kind: "token_hash", tokenHash };
+    else if (code) credential = { kind: "code", code };
+    else if (accessToken && refreshToken)
+      credential = { kind: "tokens", accessToken, refreshToken };
 
-        const code = qp.get("code");
-        if (code) {
-          const { error: e } = await client().auth.exchangeCodeForSession(code);
-          clearUrl();
-          setStage(e ? "invalid" : "ready");
-          return;
-        }
+    credentialRef.current = credential;
 
-        const accessToken = hash.get("access_token");
-        const refreshToken = hash.get("refresh_token");
-        if (accessToken && refreshToken) {
-          const { error: e } = await client().auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          clearUrl();
-          setStage(e ? "invalid" : "ready");
-          return;
-        }
-
-        // No credentials in the URL — but the library may already hold a
-        // recovery session from a prior step. Only then is the form safe.
-        const { data } = await client().auth.getSession();
-        setStage(data.session ? "ready" : "invalid");
-      } catch {
-        setStage("invalid");
-      }
-    })();
+    // Strip the credential from the address bar now that we hold it — out of
+    // the browser history and off the screen. We have NOT spent it.
+    if (credential) {
+      window.history.replaceState(null, "", window.location.pathname);
+      setStage("ready");
+    } else {
+      setStage("invalid");
+    }
   }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Validate BEFORE touching the token: a mistyped password must not burn it.
     const problem = validateNewPassword(password, confirm);
     if (problem) {
       setError(problem);
       return;
     }
+    const cred = credentialRef.current;
+    if (!cred) {
+      setStage("invalid");
+      return;
+    }
+
     setPending(true);
     setError(null);
 
+    // 1) Spend the one-time credential to establish the recovery session. This
+    //    is the ONLY place it happens.
+    let sessionError: { message: string } | null = null;
+    if (cred.kind === "token_hash") {
+      const { error: e1 } = await client().auth.verifyOtp({
+        type: "recovery",
+        token_hash: cred.tokenHash,
+      });
+      sessionError = e1;
+    } else if (cred.kind === "code") {
+      const { error: e2 } = await client().auth.exchangeCodeForSession(cred.code);
+      sessionError = e2;
+    } else {
+      const { error: e3 } = await client().auth.setSession({
+        access_token: cred.accessToken,
+        refresh_token: cred.refreshToken,
+      });
+      sessionError = e3;
+    }
+    if (sessionError) {
+      // Expired or already used — only knowable now, on use.
+      setPending(false);
+      setStage("invalid");
+      return;
+    }
+
+    // 2) Set the new password.
     const { error: upErr } = await client().auth.updateUser({ password });
     if (upErr) {
       setPending(false);
-      // The recovery session can lapse between landing and submitting; if it
-      // has, send them back to ask for a fresh link rather than leaving them
-      // stuck on an error they can't clear.
       const msg = upErr.message.toLowerCase();
       if (msg.includes("session") || msg.includes("expired") || msg.includes("jwt")) {
         setStage("invalid");
@@ -139,10 +163,9 @@ export default function ResetPasswordPage() {
       return;
     }
 
-    // New password set. Sign out this user's OTHER sessions (a reset should
-    // evict anywhere an old password might still be logged in) but keep this
-    // one — they're signed in now — and land on Open with a full navigation so
-    // the server layout re-reads the fresh cookie.
+    // 3) Evict this user's OTHER sessions (a reset should log out anywhere an
+    //    old password might still be signed in) but keep this one, then land on
+    //    Open with a full navigation so the server re-reads the fresh cookie.
     try {
       await client().auth.signOut({ scope: "others" });
     } catch {
